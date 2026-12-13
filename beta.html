@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tacky light route planner (beta)</title>
+<meta name="claude:search" content="A route planner for the Richmond, Virginia area Tacky Light Tour of Christmas light displays. Enter a ZIP or coordinates and how long you want to drive, and it picks the most houses that fit and orders them into a loop. Each stop is a glowing bulb on a string that you switch off once you have seen it, with Apple Maps and Google Maps buttons. Deep green with red, gold and blue bulbs and a paper gift tag form.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;700&family=Mountains+of+Christmas:wght@700&display=swap">
+<style>
+[hidden]{display:none!important}
+body{margin:0}
+/* Layout: one column on pine green. A string of bulbs hangs over the title, the form is a paper gift tag, and the stops are bulbs on a wire that you switch off as you see them. */
+:root {
+  --bg: #11291f; --bg2: #0b1d15; --fg: #f5f0e6; --muted: #a8c0b0; --line: #2d4a3b;
+  --tag: #f6f1e6; --tag-ink: #1d2b23; --tag-muted: #55655b;
+  --red: #d7262c; --gold: #f2c14e; --off: #34493d; --socket: #5b6b61; --wire: #070f0b;
+  --glow: 0.9;
+  --font-display: "Mountains of Christmas", "Chalkboard SE", "Marker Felt", "Comic Sans MS", cursive;
+  --font-body: "Karla", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #e8efe6; --bg2: #d9e5d7; --fg: #12301f; --muted: #46604f; --line: #b5cab9;
+    --tag: #ffffff; --off: #b4c3b8; --socket: #3b4a41; --wire: #26382d; --glow: 0.35;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #e8efe6; --bg2: #d9e5d7; --fg: #12301f; --muted: #46604f; --line: #b5cab9;
+  --tag: #ffffff; --off: #b4c3b8; --socket: #3b4a41; --wire: #26382d; --glow: 0.35;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.5;
+  padding-block: 18px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.tag :focus-visible { outline-color: var(--red); }
+
+header { display: flex; flex-direction: column; gap: 4px; }
+.kicker { font-size: 12px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+.strand { display: block; width: 100%; height: 46px; overflow: visible; margin: 6px 0 2px; }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(46px, 13vw, 76px); line-height: .98; margin: 0; letter-spacing: -.01em; text-wrap: balance; }
+.lede { margin: 10px 0 0; color: var(--muted); max-width: 52ch; }
+
+.tag-wrap { filter: drop-shadow(4px 5px 0 rgba(0,0,0,.28)); }
+.tag { position: relative; background: var(--tag); color: var(--tag-ink); padding: 26px 22px 22px; display: flex; flex-direction: column; gap: 18px;
+  clip-path: polygon(0 0, calc(100% - 34px) 0, 100% 34px, 100% 100%, 0 100%); }
+.tag::after { content: ""; position: absolute; top: 9px; right: 9px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--tag-muted); }
+.tag-title { font-family: var(--font-display); font-weight: 700; font-size: 28px; line-height: 1.1; margin: 0; padding-right: 30px; }
+.fields { display: grid; grid-template-columns: 110px 1fr; gap: 18px; }
+.field.wide { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+label, .label { font-size: 11.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--tag-muted); }
+input[type="text"] { font: inherit; font-size: 18px; color: var(--tag-ink); background: transparent; border: 0; border-bottom: 2px solid var(--tag-ink); border-radius: 0; padding: 6px 0 7px; width: 100%; min-width: 0; }
+input[type="text"]::placeholder { color: #7d8a82; }
+.hint { font-size: 13.5px; color: var(--tag-muted); margin: 0; }
+.slider-row { display: flex; align-items: center; gap: 14px; }
+input[type="range"] { flex: 1; min-width: 0; accent-color: var(--red); height: 32px; }
+.hours { font-family: var(--font-display); font-weight: 700; font-size: 26px; min-width: 3.4em; text-align: right; line-height: 1; }
+.btn { font: inherit; font-weight: 700; font-size: 16px; border-radius: 3px; padding: 12px 20px; border: 2px solid var(--red); background: var(--red); color: #fff; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; min-height: 46px; }
+.btn:hover { filter: brightness(1.08); }
+.btn-line { font: inherit; font-weight: 700; font-size: 14px; border-radius: 3px; padding: 8px 12px; border: 2px solid currentColor; background: transparent; color: var(--fg); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; min-height: 40px; }
+.btn-line:hover { color: var(--gold); }
+.error { color: #b3202a; font-weight: 700; margin: 0; }
+
+.summary { display: flex; flex-direction: column; gap: 8px; }
+.big { font-family: var(--font-display); font-weight: 700; font-size: clamp(32px, 8.5vw, 46px); line-height: 1.06; margin: 0; text-wrap: balance; }
+.big b { color: var(--gold); font-weight: 700; }
+:root[data-theme="light"] .big b { color: #b23a0f; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .big b { color: #b23a0f; } }
+.meta { color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
+.sketch { width: 100%; height: auto; display: block; background: var(--bg2); }
+.sketch text { font-family: var(--font-body); font-weight: 700; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.result { display: flex; flex-direction: column; gap: 22px; }
+
+.tip { margin: 0; color: var(--muted); font-size: 14px; }
+ol.stops { list-style: none; margin: 0; padding: 0; position: relative; }
+ol.stops::before { content: ""; position: absolute; left: 21px; top: 8px; bottom: 8px; width: 3px; background: var(--wire); }
+.stop { position: relative; display: grid; grid-template-columns: 44px 1fr auto; gap: 2px 14px; align-items: center; padding: 8px 0; }
+.bulb-btn { appearance: none; border: 0; background: transparent; padding: 0; cursor: pointer; display: grid; place-items: center; width: 44px; height: 54px; color: inherit; }
+.bulb { display: block; overflow: visible; }
+.bulb.lit { filter: drop-shadow(0 0 calc(7px * var(--glow)) var(--c)) drop-shadow(0 0 calc(16px * var(--glow)) var(--c)); }
+.stop.next .bulb { filter: drop-shadow(0 0 calc(9px * var(--glow)) var(--c)) drop-shadow(0 0 calc(22px * var(--glow)) var(--c)); transform: scale(1.18); }
+.info { min-width: 0; }
+.addr { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; line-height: 1.25; }
+.stop.off .addr { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.sub { font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.note { font-size: 13.5px; color: var(--gold); }
+:root[data-theme="light"] .note { color: #a1330a; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .note { color: #a1330a; } }
+.home-row { padding-top: 14px; }
+.home-ico { display: grid; place-items: center; width: 44px; height: 40px; }
+.legs { display: flex; flex-direction: column; gap: 10px; border-top: 2px dashed var(--line); padding-top: 18px; }
+.legs h2 { font-family: var(--font-display); font-size: 24px; margin: 0; line-height: 1.1; }
+.legs .hint { color: var(--muted); }
+footer { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; border-top: 2px dashed var(--line); padding-top: 18px; }
+footer p { margin: 0; max-width: 68ch; }
+footer a { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 520px) {
+  .fields { grid-template-columns: 1fr; }
+  .stop { grid-template-columns: 44px 1fr; }
+  .stop .row-actions { grid-column: 2; padding-bottom: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  .strand .tw { animation: twinkle 2.6s ease-in-out infinite; }
+  .strand .tw:nth-child(3n+1) { animation-delay: -.9s; }
+  .strand .tw:nth-child(3n+2) { animation-delay: -1.7s; }
+  .btn { transition: filter .15s; }
+  .bulb { transition: transform .15s; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="kicker">Richmond &amp; surrounding area · 2026 · road times beta</div>
+    <svg class="strand" id="strand" aria-hidden="true"></svg>
+    <h1>My Light Tour</h1>
+    <p class="lede">Tell it where you're starting and how long you want to be out. It picks the most houses that fit and strings them into a loop that ends back home.</p>
+  </header>
+
+  <div class="tag-wrap">
+    <form class="tag" id="plannerForm" autocomplete="off">
+      <h2 class="tag-title">Where are you starting?</h2>
+      <div class="fields">
+        <div class="field wide">
+          <label for="addr">Address (map links only)</label>
+          <input type="text" id="addr" placeholder="900 E Broad St, Richmond, VA" inputmode="text">
+        </div>
+        <div class="field">
+          <label for="zip">ZIP code</label>
+          <input type="text" id="zip" value="" placeholder="23220" inputmode="numeric" maxlength="5" pattern="[0-9]{5}">
+        </div>
+        <div class="field">
+          <label for="coords">Coordinates (optional)</label>
+          <input type="text" id="coords" placeholder="37.5407, -77.4360" inputmode="text">
+        </div>
+      </div>
+      <p class="hint">The ZIP or coordinates plan the loop. Your address only goes into the map links. To get coordinates, press and hold your spot in Maps. Visiting from out of town? It works from anywhere.</p>
+      <div class="field">
+        <span class="label" id="timeLabel">Time out, round trip</span>
+        <div class="slider-row">
+          <input type="range" id="budget" min="60" max="240" step="15" value="120" aria-labelledby="timeLabel">
+          <span class="hours" id="budgetOut">2 hr</span>
+        </div>
+        <p class="hint">Counts driving plus about 3 minutes of looking at each house.</p>
+      </div>
+      <p class="hint" id="startHint">Add your address and ZIP, then tap Plan my route.</p>
+      <div class="actions"><button class="btn" type="submit">Plan my route</button></div>
+      <p class="error" id="err" hidden></p>
+    </form>
+  </div>
+
+  <section class="result" id="result" aria-live="polite"></section>
+
+  <footer>
+    <p>Unofficial helper. The addresses come from the 2026 Tacky Light Tour list and map on <a href="https://richmond.com/exclusive/tacky-lights/" target="_blank" rel="noopener">richmond.com</a>. Monument Ave has no house number on the flyer and is a whole strip of houses, so its pin sits near the middle of the strip.</p>
+    <p>Drive times come from OSRM road routing with about 15% added for traffic and stop signs, so treat them as a guide. If that service can't be reached, the page falls back to rough estimates and says so. Road data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Apple Maps and Google Maps give the real turn by turn.</p>
+  </footer>
+</div>
+
+<script>
+
+// ---------- data: [flyer label, area, lat, lng, houses, city/zip for nav, nav override, note] ----------
+const STOPS_RAW = [
+ ["9604 Ashbury Ct","West End",37.60649,-77.58716,1,"Richmond, VA 23229","9604 Asbury Ct, Richmond, VA 23229","Flyer says Ashbury Ct. The closest map match is Asbury Ct."],
+ ["7729 Brookside Rd","West End",37.58702,-77.54663,1,"Richmond, VA 23229"],
+ ["3228 Center Ridge Dr","West End",37.64328,-77.61489,1,"Richmond, VA 23233"],
+ ["4928 Green Run Dr","West End",37.63985,-77.53351,1,"Richmond, VA 23228"],
+ ["7700 Hermitage Rd","West End",37.62132,-77.48296,1,"Richmond, VA 23228"],
+ ["6812 Locust St","West End",37.61185,-77.51119,1,"Richmond, VA 23228"],
+ ["2813 Maplewood Rd","West End",37.60926,-77.48308,1,"Richmond, VA 23228"],
+ ["9625 Peppertree Dr","West End",37.61616,-77.58678,1,"Richmond, VA 23238"],
+ ["2601 Rudolph Rd","West End",37.62039,-77.54302,1,"Richmond, VA 23294"],
+ ["7610 Sweet Briar Rd","West End",37.59179,-77.54182,1,"Richmond, VA 23229","7610 Sweetbriar Rd, Richmond, VA 23229"],
+ ["2334 Thousand Oaks Dr","West End",37.61771,-77.53394,1,"Richmond, VA 23294"],
+ ["2302 Wistar Ct","West End",37.61404,-77.53577,1,"Richmond, VA 23294"],
+ ["2300 Wistar Pl","West End",37.61466,-77.53457,1,"Richmond, VA 23294"],
+ ["403 Azalea Ave","Richmond",37.60211,-77.43780,1,"Richmond, VA 23227"],
+ ["3307 Kensington Ave","Richmond",37.56065,-77.47976,1,"Richmond, VA 23221"],
+ ["Monument Ave (the whole strip)","Richmond",37.55508,-77.46145,2,"Richmond, VA 23220","Monument Ave & N Allen Ave, Richmond, VA 23220","A whole strip of houses. The pin is near the 1800 block, so drive along it from there."],
+ ["8304 St. Charles Rd","Richmond",37.63487,-77.44247,1,"Richmond, VA 23227"],
+ ["9117 Castle Point Dr","Glen Allen / Lakeside",37.66320,-77.54361,1,"Glen Allen, VA 23060"],
+ ["9600 Dove Hollow Ln","Glen Allen / Lakeside",37.64613,-77.52257,1,"Glen Allen, VA 23060"],
+ ["1411 Pennsylvania Ave","Glen Allen / Lakeside",37.64934,-77.46484,1,"Richmond, VA 23228"],
+ ["5123 Reids Pointe Rd","Glen Allen / Lakeside",37.66020,-77.54808,1,"Glen Allen, VA 23060"],
+ ["5002 Pine Tree Dr","Caroline",38.03344,-77.51845,1,"Ruther Glen, VA 22546"],
+ ["12629 &amp; 12637 Verdon Rd","Caroline",37.89965,-77.53833,2,"Doswell, VA 23047","12629 Verdon Rd, Doswell, VA 23047"],
+ ["1063 Adkins Rd","Chesterfield",37.47643,-77.58029,1,"North Chesterfield, VA 23236"],
+ ["4424 &amp; 4432 Belmar Dr","Chesterfield",37.45354,-77.50760,2,"Richmond, VA 23234","4424 Belmar Dr, Richmond, VA 23234"],
+ ["10154 Carol Anne Rd","Chesterfield",37.41932,-77.59907,1,"Chesterfield, VA 23832"],
+ ["5615 Centralia Rd","Chesterfield",37.37493,-77.48231,1,"Richmond, VA 23237"],
+ ["12610 &amp; 12618 Dawnridge Ct","Chesterfield",37.49030,-77.63035,2,"Midlothian, VA 23114","12610 Dawnridge Ct, Midlothian, VA 23114"],
+ ["10340 N. Donegal Rd","Chesterfield",37.36750,-77.63942,1,"Chesterfield, VA 23832"],
+ ["2317 Francine Rd","Chesterfield",37.52625,-77.58849,1,"Richmond, VA 23235"],
+ ["11512 Frederick Farms Cir","Chesterfield",37.43410,-77.60439,1,"Midlothian, VA 23112"],
+ ["14608 Genito Rd","Chesterfield",37.44333,-77.68194,1,"Midlothian, VA 23112"],
+ ["11912 Gardengate Rd","Chesterfield",37.44649,-77.61432,1,"Midlothian, VA 23112"],
+ ["13207 Glenmeadow Ct","Chesterfield",37.49355,-77.64170,1,"Midlothian, VA 23114"],
+ ["15640 Hampton Park Dr","Chesterfield",37.39939,-77.70177,1,"Chesterfield, VA 23832"],
+ ["13174 Hampton Meadows Terr","Chesterfield",37.39391,-77.71151,1,"Chesterfield, VA 23832"],
+ ["11909 Hazelnut Branch Ct","Chesterfield",37.44331,-77.60841,1,"Midlothian, VA 23112"],
+ ["6610 Kipling Court","Chesterfield",37.47413,-77.51518,1,"Richmond, VA 23224"],
+ ["2216 Millcrest Terr","Chesterfield",37.45613,-77.67479,1,"Midlothian, VA 23112"],
+ ["11731 Parrish Creek Ln","Chesterfield",37.41292,-77.60446,1,"Chesterfield, VA 23832"],
+ ["12612 Queensgate Rd","Chesterfield",37.48696,-77.62926,1,"Midlothian, VA 23114"],
+ ["12630 Spring Run Rd","Chesterfield",37.38071,-77.62387,1,"Chesterfield, VA 23832"],
+ ["3155 Tadley Dr","Chesterfield",37.44948,-77.60941,1,"Midlothian, VA 23112"],
+ ["5912 Walking Path Ln","Chesterfield",37.41143,-77.62845,1,"Midlothian, VA 23112"],
+ ["15237 Willow Hill Ln","Chesterfield",37.36605,-77.66706,1,"Chesterfield, VA 23832"],
+ ["3924 Robins Ridge Dr","Moseley",37.45163,-77.75291,1,"Moseley, VA 23120"],
+ ["17201 Silver Maple Terr","Moseley",37.40195,-77.72996,1,"Moseley, VA 23120"],
+ ["8602 Anderson Ct","Mechanicsville / Highland Springs",37.70115,-77.39853,1,"Mechanicsville, VA 23116"],
+ ["9410 Apple Blossom Dr","Mechanicsville / Highland Springs",37.69089,-77.43242,1,"Mechanicsville, VA 23116"],
+ ["7992 Darva Glen","Mechanicsville / Highland Springs",37.61610,-77.36705,1,"Mechanicsville, VA 23111"],
+ ["9558 Fox Hill Rd","Mechanicsville / Highland Springs",37.65830,-77.39609,1,"Mechanicsville, VA 23116","9558 Fox Hill Farm Rd, Mechanicsville, VA 23116","Flyer says Fox Hill Rd. The closest map match is Fox Hill Farm Rd."],
+ ["7304 Hunterbrook Dr","Mechanicsville / Highland Springs",37.60570,-77.34965,1,"Mechanicsville, VA 23111"],
+ ["7396 Kelshire Trace","Mechanicsville / Highland Springs",37.61042,-77.39788,1,"Mechanicsville, VA 23111"],
+ ["7267 Marimel Ln","Mechanicsville / Highland Springs",37.60275,-77.31328,1,"Mechanicsville, VA 23111"],
+ ["9945 Puddle Duck Ln","Mechanicsville / Highland Springs",37.66877,-77.42200,1,"Mechanicsville, VA 23116"],
+ ["10256 Radford Mill Terr","Mechanicsville / Highland Springs",37.68593,-77.41606,1,"Mechanicsville, VA 23116"],
+ ["7056 River Pine Ct","Mechanicsville / Highland Springs",37.59195,-77.36366,1,"Mechanicsville, VA 23111"],
+ ["5494 Smith Ct","Mechanicsville / Highland Springs",37.60896,-77.30101,1,"Mechanicsville, VA 23111","5494 Smithy Ct, Mechanicsville, VA 23111","Flyer says Smith Ct. The closest map match is Smithy Ct."],
+ ["8265 Soft Wind Ct","Mechanicsville / Highland Springs",37.63075,-77.34801,1,"Mechanicsville, VA 23111"],
+ ["4233 Spring Run Rd","Mechanicsville / Highland Springs",37.66083,-77.24565,1,"Mechanicsville, VA 23116"],
+ ["8305 Tarragon Dr","Mechanicsville / Highland Springs",37.63267,-77.31256,1,"Mechanicsville, VA 23111"],
+ ["10356 Spencer Trail Pl","Ashland",37.76676,-77.44333,1,"Ashland, VA 23005"],
+ ["7703 Strath Road","Varina",37.45371,-77.35182,1,"Richmond, VA 23231"],
+ ["3393 Lake Pines Pl","Powhatan",37.60828,-77.88403,1,"Powhatan, VA 23139"],
+ ["1207 Skipper Creek Rd","Powhatan",37.48374,-77.84917,1,"Powhatan, VA 23139"]
+];
+const STOPS = STOPS_RAW.map((r, i) => ({
+  id: "s" + i, label: r[0].replace(/&amp;/g, "&"), area: r[1], lat: r[2], lng: r[3], n: r[4],
+  nav: r[6] || (r[0].replace(/&amp;/g, "&") + ", " + r[5]), note: r[7] || ""
+}));
+
+STOPS.forEach((s, i) => { s.idx = i; });
+
+// ZIP centers (approximate) for ordering the loop
+const ZIPS = {
+ "23218":[37.540,-77.436],"23219":[37.538,-77.434],"23220":[37.549,-77.462],"23221":[37.557,-77.485],"23222":[37.581,-77.435],
+ "23223":[37.560,-77.380],"23224":[37.499,-77.470],"23225":[37.516,-77.510],"23226":[37.581,-77.527],"23227":[37.612,-77.445],
+ "23228":[37.636,-77.505],"23229":[37.588,-77.570],"23230":[37.580,-77.495],"23231":[37.470,-77.330],"23233":[37.640,-77.640],
+ "23234":[37.450,-77.490],"23235":[37.505,-77.585],"23236":[37.470,-77.565],"23237":[37.395,-77.470],"23238":[37.595,-77.610],
+ "23294":[37.630,-77.560],"23060":[37.665,-77.490],"23059":[37.665,-77.600],"23111":[37.620,-77.340],"23116":[37.680,-77.390],
+ "23112":[37.440,-77.650],"23113":[37.505,-77.685],"23114":[37.490,-77.650],"23832":[37.370,-77.620],"23831":[37.355,-77.440],
+ "23836":[37.330,-77.520],"23120":[37.410,-77.740],"23005":[37.760,-77.480],"23075":[37.550,-77.330],"23150":[37.510,-77.320],
+ "23139":[37.540,-77.900],"23803":[37.230,-77.400],"23047":[37.840,-77.500],"23140":[37.500,-77.790],"23069":[37.770,-77.570],
+ "23192":[37.680,-77.750],
+ "23510":[36.850,-76.290],"23704":[36.820,-76.310],"23320":[36.740,-76.240],"23451":[36.850,-75.980],"23185":[37.270,-76.700],"23601":[37.050,-76.450],"23669":[37.030,-76.340],
+ "22401":[38.300,-77.460],"22554":[38.470,-77.410],"22902":[38.030,-78.480],"24502":[37.400,-79.180],"24011":[37.270,-79.940],"23860":[37.310,-77.290],
+ "20001":[38.910,-77.020],"22201":[38.890,-77.090],"22030":[38.850,-77.300],"22101":[38.930,-77.180],"21201":[39.300,-76.620],"27601":[35.780,-78.640],"27701":[35.990,-78.900],"23113 ":[0,0]
+};
+delete ZIPS["23113 "];
+
+// BEGIN CORE
+const DETOUR = 1.3, MPH = 32, DWELL = 3;
+function hav(a, b) {
+  const R = 3958.8, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function miles(a, b) { return hav(a, b) * DETOUR; }
+let MX = null;
+const BUFFER = 1.15;
+function driveMin(a, b) {
+  if (MX && a.idx != null && b.idx != null) { const v = MX.d[a.idx][b.idx]; if (v != null) return v; }
+  return miles(a, b) / MPH * 60;
+}
+function driveMiles(a, b) {
+  if (MX && MX.m && a.idx != null && b.idx != null) { const v = MX.m[a.idx][b.idx]; if (v != null) return v; }
+  return miles(a, b);
+}
+function dwell(s) { return DWELL + (s.n - 1) * 1.5; }
+function tourTime(start, order) {
+  let t = 0, p = start;
+  for (const s of order) { t += driveMin(p, s) + dwell(s); p = s; }
+  return t + (order.length ? driveMin(p, start) : 0);
+}
+function tourMiles(start, order) {
+  let m = 0, p = start;
+  for (const s of order) { m += driveMiles(p, s); p = s; }
+  return m + (order.length ? driveMiles(p, start) : 0);
+}
+function insertGreedy(start, order, budget, pool) {
+  let cur = tourTime(start, order);
+  for (;;) {
+    let best = null;
+    for (const s of pool) {
+      if (order.includes(s)) continue;
+      for (let pos = 0; pos <= order.length; pos++) {
+        const prev = pos === 0 ? start : order[pos - 1];
+        const next = pos === order.length ? start : order[pos];
+        const delta = driveMin(prev, s) + driveMin(s, next) - driveMin(prev, next) + dwell(s);
+        if (cur + delta > budget) continue;
+        const score = delta / s.n;
+        if (!best || score < best.score) best = { s, pos, delta, score };
+      }
+    }
+    if (!best) return order;
+    order.splice(best.pos, 0, best.s);
+    cur += best.delta;
+  }
+}
+function twoOpt(start, order) {
+  let improved = true;
+  while (improved) {
+    improved = false;
+    for (let i = 0; i < order.length - 1; i++) {
+      for (let j = i + 1; j < order.length; j++) {
+        const cand = order.slice(0, i).concat(order.slice(i, j + 1).reverse(), order.slice(j + 1));
+        if (tourTime(start, cand) < tourTime(start, order) - 1e-9) { order = cand; improved = true; }
+      }
+    }
+  }
+  return order;
+}
+function planRoute(start, budget, pool) {
+  let best = null;
+  for (const seed of pool) {
+    let order = [seed];
+    if (tourTime(start, order) > budget) continue;
+    order = insertGreedy(start, order, budget, pool);
+    for (let k = 0; k < 4; k++) {
+      const before = tourTime(start, order);
+      order = twoOpt(start, order);
+      order = insertGreedy(start, order, budget, pool);
+      if (tourTime(start, order) >= before - 1e-9 && k > 0) break;
+    }
+    const houses = order.reduce((a, s) => a + s.n, 0), t = tourTime(start, order);
+    if (!best || houses > best.houses || (houses === best.houses && t < best.t)) best = { order, houses, t };
+  }
+  return best;
+}
+// END CORE
+
+// ---------- UI ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const enc = encodeURIComponent;
+let SEEN = {};
+try { SEEN = JSON.parse(localStorage.getItem("tlt-seen-2026") || "{}") || {}; } catch (e) { SEEN = {}; }
+function saveSeen() { try { localStorage.setItem("tlt-seen-2026", JSON.stringify(SEEN)); } catch (e) {} }
+
+const BULB = ["#e5383b", "#f2c14e", "#4fc97f", "#4aa3df", "#f08a3c"];
+const GLASS = "M15 9C26 9 29 21 26 30C24 37 20 41 15 41C10 41 6 37 4 30C1 21 4 9 15 9Z";
+function bulbSvg(color, label, lit, size) {
+  const h = Math.round(size * 44 / 30);
+  return `<svg class="bulb ${lit ? "lit" : "off"}" viewBox="0 0 30 44" width="${size}" height="${h}" style="--c:${color}" aria-hidden="true">
+    <rect x="9" y="0" width="12" height="10" rx="2" fill="var(--socket)"/>
+    <path d="M9 4h12M9 7h12" stroke="var(--wire)" stroke-width="1" opacity=".5"/>
+    <path d="${GLASS}" fill="${lit ? color : "var(--off)"}"/>
+    <path d="M9 19q1-5 6-7" stroke="#fff" stroke-opacity="${lit ? ".6" : ".25"}" fill="none" stroke-width="1.8" stroke-linecap="round"/>
+    ${label ? `<text x="15" y="31" text-anchor="middle" font-size="12" font-weight="700" fill="${lit ? "#1a1208" : "var(--muted)"}">${label}</text>` : ""}
+  </svg>`;
+}
+function drawStrand() {
+  const el = $("strand");
+  const w = Math.max(el.clientWidth || 320, 200), gap = 44, n = Math.max(5, Math.floor(w / gap)), step = w / n;
+  const xs = Array.from({ length: n }, (_, i) => (i + .5) * step);
+  let d = `M-6 2 Q ${xs[0] / 2} 10 ${xs[0]} 7`;
+  for (let i = 1; i < n; i++) d += ` Q ${(xs[i - 1] + xs[i]) / 2} 17 ${xs[i]} 7`;
+  d += ` Q ${(xs[n - 1] + w) / 2 + 6} 10 ${w + 6} 2`;
+  let g = `<path d="${d}" fill="none" stroke="var(--wire)" stroke-width="2.4" stroke-linecap="round"/>`;
+  xs.forEach((x, i) => {
+    const c = BULB[i % BULB.length];
+    g += `<g class="tw"><svg x="${(x - 9).toFixed(1)}" y="6" width="18" height="26" viewBox="0 0 30 44" overflow="visible" style="--c:${c}">
+      <rect x="9" y="0" width="12" height="10" rx="2" fill="var(--socket)"/><path d="${GLASS}" fill="${c}"/>
+      <path d="M9 19q1-5 6-7" stroke="#fff" stroke-opacity=".6" fill="none" stroke-width="2" stroke-linecap="round"/></svg></g>`;
+  });
+  el.setAttribute("viewBox", `0 0 ${w} 46`);
+  el.innerHTML = g;
+}
+
+let state = { start: null, order: [], addrText: "", budget: 120 };
+
+function fmtTime(min) {
+  const m = Math.round(min), h = Math.floor(m / 60), r = m % 60;
+  return h ? `${h} hr ${r} min` : `${r} min`;
+}
+function appleUrl(stop, from) {
+  return "https://maps.apple.com/?" + (from ? "saddr=" + enc(from) + "&" : "") + "daddr=" + enc(stop.nav) + "&dirflg=d";
+}
+function googleLegs(order, startQuery, endQuery) {
+  const out = [], per = 9;
+  let origin = startQuery;
+  for (let i = 0; i < order.length; i += per) {
+    const chunk = order.slice(i, i + per);
+    const last = i + per >= order.length;
+    let dest, ways;
+    if (last && endQuery) { dest = endQuery; ways = chunk; }
+    else { dest = chunk[chunk.length - 1].nav; ways = chunk.slice(0, -1); }
+    let u = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + enc(dest);
+    if (origin) u += "&origin=" + enc(origin);
+    if (ways.length) u += "&waypoints=" + ways.map(s => enc(s.nav)).join("%7C");
+    out.push({ url: u });
+    origin = chunk[chunk.length - 1].nav;
+  }
+  return out;
+}
+function sketch(start, order) {
+  const W = 400, H = 280, pad = 22;
+  const pts = order.concat([start]);
+  let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+  pts.forEach(p => { minLat = Math.min(minLat, p.lat); maxLat = Math.max(maxLat, p.lat); minLng = Math.min(minLng, p.lng); maxLng = Math.max(maxLng, p.lng); });
+  const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+  const spanX = Math.max((maxLng - minLng) * k, 0.05), spanY = Math.max(maxLat - minLat, 0.05);
+  const sc = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
+  const ox = (W - spanX * sc) / 2, oy = (H - spanY * sc) / 2;
+  const X = p => ox + (p.lng - minLng) * k * sc, Y = p => oy + (maxLat - p.lat) * sc;
+  let svg = `<svg class="sketch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Sketch of the route and nearby tour stops">`;
+  STOPS.forEach(s => {
+    if (order.includes(s)) return;
+    const x = X(s), y = Y(s);
+    if (x < 4 || x > W - 4 || y < 4 || y > H - 4) return;
+    svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="var(--muted)" opacity=".55"/>`;
+  });
+  if (order.length) {
+    const path = [start].concat(order, [start]).map((p, i) => (i ? "L" : "M") + X(p).toFixed(1) + " " + Y(p).toFixed(1)).join(" ");
+    svg += `<path d="${path}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-dasharray="1 5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    order.forEach((s, i) => {
+      const c = BULB[i % BULB.length], x = X(s).toFixed(1), y = Y(s).toFixed(1);
+      svg += `<circle cx="${x}" cy="${y}" r="7.5" fill="${c}"/><text x="${x}" y="${(+y + 3).toFixed(1)}" font-size="8.5" text-anchor="middle" fill="#1a1208">${i + 1}</text>`;
+    });
+  }
+  const sx = +X(start).toFixed(1), sy = +Y(start).toFixed(1);
+  svg += `<path d="M${sx - 10} ${sy + 8} V${sy - 1} L${sx} ${sy - 10} L${sx + 10} ${sy - 1} V${sy + 8} Z" fill="var(--fg)" stroke="var(--bg2)" stroke-width="2"/>`;
+  svg += `</svg>`;
+  return svg;
+}
+
+function render() {
+  const { start, order, addrText, budget } = state;
+  const houses = order.reduce((a, s) => a + s.n, 0), total = tourTime(start, order), mi = tourMiles(start, order);
+  const viewing = order.reduce((a, s) => a + dwell(s), 0);
+  const nextIdx = order.findIndex(s => !SEEN[s.id]);
+  const fromTyped = addrText.trim() ? addrText.trim() : "";
+  if (!order.length) {
+    $("result").innerHTML = `<div class="summary"><p class="big">Nothing fits in <b>${fmtTime(budget)}</b></p><p class="meta">The closest house is farther than that round trip. Try a longer time.</p></div>`;
+    return;
+  }
+  let h = `<div class="summary"><p class="big"><b>${houses}</b> house${houses === 1 ? "" : "s"} in about <b>${fmtTime(total)}</b></p>
+    <p class="meta">${order.length} stops · ${Math.round(mi)} mi driving · ${fmtTime(total - viewing)} behind the wheel · ${Math.round(viewing)} min looking</p></div>`;
+  h += sketch(start, order);
+  const tgt = nextIdx === -1 ? null : order[nextIdx];
+  h += `<div class="actions">`;
+  if (tgt) h += `<a class="btn" target="_blank" rel="noopener" href="${esc(appleUrl(tgt, nextIdx === 0 ? fromTyped : ""))}">${nextIdx === 0 ? "Start in Apple Maps" : "Next stop in Apple Maps"}</a>`;
+  else h += `<span class="meta">Every bulb is off. That's the whole loop.</span>`;
+  h += `<button class="btn-line" type="button" id="resetSeen">Turn all bulbs back on</button></div>`;
+  h += `<p class="tip">Lit bulbs are houses still to see. Tap a bulb to switch it off once you've driven by.</p>`;
+  h += `<ol class="stops">`;
+  let prev = start;
+  order.forEach((s, i) => {
+    const d = driveMin(prev, s); prev = s;
+    const seen = !!SEEN[s.id], c = BULB[i % BULB.length];
+    const cls = (seen ? "off " : "") + (i === nextIdx ? "next" : "");
+    h += `<li class="stop ${cls}">
+      <button class="bulb-btn" type="button" data-id="${s.id}" aria-pressed="${seen}" aria-label="${seen ? "Bulb is off. Turn back on" : "Bulb is on. Switch off as seen"}: stop ${i + 1}, ${esc(s.label)}">${bulbSvg(c, i + 1, !seen, 30)}</button>
+      <div class="info"><div class="addr">${esc(s.label)}</div>
+      <div class="sub">${esc(s.area)} · ${i === 0 && state.far ? "start here" : (i === 0 ? "from start" : "from previous") + " ~" + Math.max(1, Math.round(d)) + " min"}${s.n > 1 ? " · " + s.n + " houses" : ""}</div>
+      ${s.note ? `<div class="note">${esc(s.note)}</div>` : ""}</div>
+      <div class="row-actions"><a class="btn-line" target="_blank" rel="noopener" href="${esc(appleUrl(s, i === 0 && !Object.keys(SEEN).length ? fromTyped : ""))}">Apple Maps</a></div></li>`;
+  });
+  h += `<li class="stop home-row"><span class="home-ico"><svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true"><path d="M2 13 14 2l12 11h-3v11H5V13Z" fill="var(--fg)"/></svg></span>
+    <div class="info"><div class="addr">${state.far ? "Done" : "Back home"}</div><div class="sub">${state.far ? "The drive back to where you're staying isn't counted above." : "~" + Math.max(1, Math.round(driveMin(prev, start))) + " min from the last stop"}</div></div>
+    ${fromTyped ? `<div class="row-actions"><a class="btn-line" target="_blank" rel="noopener" href="https://maps.apple.com/?daddr=${enc(fromTyped)}&dirflg=d">Apple Maps</a></div>` : ""}</li></ol>`;
+  const legs = googleLegs(order, fromTyped, fromTyped);
+  h += `<div class="legs"><h2>Whole route in Google Maps</h2><div class="actions">` +
+    legs.map((l, i) => `<a class="btn-line" target="_blank" rel="noopener" href="${esc(l.url)}">${legs.length > 1 ? "Part " + (i + 1) + " of " + legs.length : "Open full route"}</a>`).join("") +
+    `</div><p class="hint">Apple Maps only takes one destination per link, so use Start and Next stop, or the Apple Maps button on each row. Google Maps opens up to nine stops at a time.</p></div>`;
+  $("result").innerHTML = h;
+  $("result").querySelectorAll(".bulb-btn").forEach(b => b.addEventListener("click", () => {
+    const id = b.dataset.id;
+    if (SEEN[id]) delete SEEN[id]; else SEEN[id] = 1;
+    saveSeen(); render();
+  }));
+  const rs = $("resetSeen"); if (rs) rs.addEventListener("click", () => { SEEN = {}; saveSeen(); render(); });
+}
+
+function parseCoords(t) {
+  const m = t.match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/);
+  return m ? { lat: +m[1], lng: +m[2] } : null;
+}
+function inRegion(p) { return p && isFinite(p.lat) && isFinite(p.lng) && p.lat > 24 && p.lat < 50 && p.lng > -125 && p.lng < -66; }
+const OSRM = "https://router.project-osrm.org/table/v1/driving/";
+const MXCACHE = new Map();
+async function loadMatrix(startPt) {
+  const key = startPt ? startPt.lat.toFixed(4) + "," + startPt.lng.toFixed(4) : "stops";
+  if (MXCACHE.has(key)) return MXCACHE.get(key);
+  const pts = STOPS.map(s => s.lng + "," + s.lat);
+  if (startPt) pts.push(startPt.lng + "," + startPt.lat);
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(OSRM + pts.join(";") + "?annotations=duration,distance", { signal: ctl.signal });
+    if (!r.ok) throw new Error("http " + r.status);
+    const j = await r.json();
+    if (j.code !== "Ok" || !j.durations || j.durations.length !== pts.length) throw new Error("bad response");
+    const mx = {
+      d: j.durations.map(row => row.map(v => v == null ? null : v / 60 * BUFFER)),
+      m: j.distances ? j.distances.map(row => row.map(v => v == null ? null : v / 1609.34)) : null
+    };
+    MXCACHE.set(key, mx);
+    return mx;
+  } finally { clearTimeout(to); }
+}
+let running = false;
+async function run(isExample) {
+  if (running) return;
+  running = true;
+  const btn = document.querySelector("#plannerForm button[type=submit]");
+  const err = $("err"), hint = $("startHint");
+  try {
+    const addrText = $("addr").value.trim();
+    const zm = (addrText.match(/\b(\d{5})\b/g) || []).filter(z => ZIPS[z]).pop();
+    if (zm) $("zip").value = zm;
+    const zip = $("zip").value.trim();
+    const budget = +$("budget").value;
+    let c = null, how = "zip";
+    const typed = parseCoords($("coords").value) || parseCoords(addrText);
+    if (typed) {
+      if (!inRegion(typed)) {
+        err.hidden = false;
+        err.textContent = "Those coordinates don't look right. Put latitude first, like 37.54, -77.43.";
+        return;
+      }
+      c = typed; how = "coords";
+    } else if (ZIPS[zip]) {
+      c = { lat: ZIPS[zip][0], lng: ZIPS[zip][1] };
+    } else {
+      err.hidden = false;
+      err.textContent = "I don't have that ZIP. Fill in the coordinates box instead (press and hold your spot in Maps to copy them).";
+      return;
+    }
+    err.hidden = true;
+    let start = { lat: c.lat, lng: c.lng, n: 0, idx: STOPS.length }, far = null;
+    const near = STOPS.reduce((b, s) => { const m = miles(start, s); return !b || m < b.m ? { s, m } : b; }, null);
+    const isFar = !!(near && near.m > 25);
+    btn.disabled = true;
+    hint.textContent = "Getting real drive times…";
+    let roads = true;
+    MX = null;
+    try { MX = await loadMatrix(isFar ? null : start); } catch (e) { MX = null; roads = false; }
+    let best = null;
+    if (isFar) {
+      // Visitor: try every stop as the anchor of a closed loop, keep the loop with the most houses, then start it at the stop nearest the visitor.
+      let pick = null;
+      STOPS.forEach(s0 => {
+        const st = { lat: s0.lat, lng: s0.lng, n: 0, idx: s0.idx };
+        let o = insertGreedy(st, [s0], budget, STOPS);
+        for (let k = 0; k < 2; k++) { o = twoOpt(st, o); o = insertGreedy(st, o, budget, STOPS); }
+        const houses = o.reduce((a, x) => a + x.n, 0), t = tourTime(st, o), m = miles(start, st);
+        if (!pick || houses > pick.houses || (houses === pick.houses && (t < pick.t - 0.5 || (Math.abs(t - pick.t) <= 0.5 && m < pick.m)))) pick = { o, houses, t, m };
+      });
+      if (pick) {
+        let o = pick.o, i0 = 0, bd = Infinity;
+        o.forEach((x, i) => { const m = miles(start, x); if (m < bd) { bd = m; i0 = i; } });
+        const fwd = o.slice(i0).concat(o.slice(0, i0));
+        const bwd = [o[i0]].concat(o.slice(0, i0).reverse(), o.slice(i0 + 1).reverse());
+        const useO = miles(start, bwd[bwd.length - 1]) < miles(start, fwd[fwd.length - 1]) ? bwd : fwd;
+        start = { lat: useO[0].lat, lng: useO[0].lng, n: 0, idx: useO[0].idx };
+        far = { mi: Math.round(bd) };
+        best = { order: useO, houses: pick.houses, t: tourTime(start, useO) };
+      }
+    }
+    if (!best) best = planRoute(start, budget, STOPS);
+    state = { start, far, order: best ? best.order : [], addrText: isExample ? "" : (addrText || (how === "coords" ? c.lat + "," + c.lng : "")), budget };
+    let msg;
+    if (far) msg = "You're about " + far.mi + " miles from the tour. I picked the loop with the most houses for your time, starting at the stop nearest you. The time above doesn't include getting there. The map links start from your address, or from where your phone is if you left it blank.";
+    else if (how === "coords") msg = "Using the exact coordinates you entered. The maps links start and end there.";
+    else msg = "The order is worked out from the middle of ZIP " + zip + ". The maps links use your exact address as the start and finish.";
+    msg += roads ? " Drive times come from real road routing." : " I couldn't reach the road-times service, so these times are rough estimates.";
+    hint.textContent = msg;
+    render();
+  } finally { running = false; btn.disabled = false; }
+}
+function fmtHr(min) { return (min / 60).toString().replace(/\.0$/, "") + " hr"; }
+$("budget").addEventListener("input", () => { $("budgetOut").textContent = fmtHr(+$("budget").value); });
+$("plannerForm").addEventListener("submit", e => { e.preventDefault(); run(false); });
+$("addr").addEventListener("input", () => {
+  const z = ($("addr").value.match(/\b(\d{5})\b/g) || []).filter(z => ZIPS[z]).pop();
+  if (z) $("zip").value = z;
+});
+drawStrand();
+if (window.ResizeObserver) { let lw = 0; new ResizeObserver(() => { const w = $("strand").clientWidth; if (Math.abs(w - lw) > 8) { lw = w; drawStrand(); } }).observe($("strand")); }
+$("result").innerHTML = '<div class="summary"><p class="big">Your loop shows up here</p><p class="meta">Add your address and ZIP, pick your time, then tap Plan my route.</p></div>';
+</script>
+
+</body>
+</html>
